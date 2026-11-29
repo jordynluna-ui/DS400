@@ -21,6 +21,7 @@ library(tidybayes)
 library(broom.mixed)
 library(ggpubr)
 library(rstanarm)
+options(mc.cores = parallel::detectCores())
 ```
 
 ## Data
@@ -35,30 +36,18 @@ wbb <- load_wbb_team_box(seasons = 2016:2026)
 
 ```{r}
 # Creating Power 4 Conferences
-wbb <- wbb |>
-  mutate(conference = case_when(
-    team_display_name %in% c("South Carolina Gamecocks", "LSU Tigers",
-                             "Tennessee Lady Volunteers", "Texas Longhorns", "Vanderbuilt Commodores", "Oklahoma Sooners", "Kentucky Wildcats", "Georgia Lady Bulldogs", "Ole Miss Rebels", "Alabama Crimson Tide", "Texas A&M Aggies", "Mississippi State Bulldogs", "Florida Gators", "Missouri Tigers", "Auburn Tigers", "Arkansas Razorbacks") ~ "SEC",
-    team_display_name %in% c("Iowa Hawkeyes", "Ohio State Buckeyes",
-                             "Indiana Hoosiers", "UCLA Bruins", "Michigan Wolverines", "Minnesota Golden Gophers", "Maryland Terrapins", "Michigan State Spartans", "Washington Huskies", "Illinois Fighting Illini", "USC Trojans", "Oregon Ducks", "Nebraska Cornhuskers", "Wisconsin Badgers", "Purdue Boilmakers", "Penn State Lady Lions", "Northwestern Wildcats", "Rutgers Scarlet Knights") ~ "Big Ten",
-    team_display_name %in% c("Duke Blue Devils", "Louisville Cardinals", "North Carolina Tar Heels", "NC State Wolfpack", "Syracuse Orange", "Virginia Tech Hokies", "Notre Dame Fighting Irish", "Virginia Cavaliers", "Clemson Tigers", "California Golden Bears", "Stanford Cardinal", "Miami Hurricanes", "Georgia Tech Yellow Jackets", "Florida State Seminoles", "Wake Forest Demon Deacons", "Saint Mary's Gaels", "Pittsburgh Panthers", "Boston College Eagles") ~ "ACC",
-    team_display_name %in% c("TCU Horned Frogs", "West Virginia Mountaineers", "Baylor Bears", "Texas Tech Lady Raiders", "Oklahoma State Cowgirls", "Colorado Buffaloes", "Iowa State Cyclones", "Utah Utes", "Arizona State Sun Devils", "BYU Cougars", "Kansas Jayhawks", "Kansas State Wildcats", "Cincinnati Bearcats", "Arizona Wildcats", "UCF Knights", "Houston Cougars") ~ "Big 12",
-    TRUE ~ "Other"
-  ))
+# wbb <- wbb |>
+#   mutate(conference = case_when(
+#     team_display_name %in% c("South Carolina Gamecocks", "LSU Tigers",
+#                              "Tennessee Lady Volunteers", "Texas Longhorns", "Vanderbuilt Commodores", "Oklahoma Sooners", "Kentucky Wildcats", "Georgia Lady Bulldogs", "Ole Miss Rebels", "Alabama Crimson Tide", "Texas A&M Aggies", "Mississippi State Bulldogs", "Florida Gators", "Missouri Tigers", "Auburn Tigers", "Arkansas Razorbacks") ~ "SEC",
+#     team_display_name %in% c("Iowa Hawkeyes", "Ohio State Buckeyes",
+#                              "Indiana Hoosiers", "UCLA Bruins", "Michigan Wolverines", "Minnesota Golden Gophers", "Maryland Terrapins", "Michigan State Spartans", "Washington Huskies", "Illinois Fighting Illini", "USC Trojans", "Oregon Ducks", "Nebraska Cornhuskers", "Wisconsin Badgers", "Purdue Boilmakers", "Penn State Lady Lions", "Northwestern Wildcats", "Rutgers Scarlet Knights") ~ "Big Ten",
+#     team_display_name %in% c("Duke Blue Devils", "Louisville Cardinals", "North Carolina Tar Heels", "NC State Wolfpack", "Syracuse Orange", "Virginia Tech Hokies", "Notre Dame Fighting Irish", "Virginia Cavaliers", "Clemson Tigers", "California Golden Bears", "Stanford Cardinal", "Miami Hurricanes", "Georgia Tech Yellow Jackets", "Florida State Seminoles", "Wake Forest Demon Deacons", "Saint Mary's Gaels", "Pittsburgh Panthers", "Boston College Eagles") ~ "ACC",
+#     team_display_name %in% c("TCU Horned Frogs", "West Virginia Mountaineers", "Baylor Bears", "Texas Tech Lady Raiders", "Oklahoma State Cowgirls", "Colorado Buffaloes", "Iowa State Cyclones", "Utah Utes", "Arizona State Sun Devils", "BYU Cougars", "Kansas Jayhawks", "Kansas State Wildcats", "Cincinnati Bearcats", "Arizona Wildcats", "UCF Knights", "Houston Cougars") ~ "Big 12",
+#     TRUE ~ "Other"
+#   ))
 
 # Preping the data 
-wbb_conference <- wbb |> 
-  mutate(
-    win = as.integer(team_winner),
-    conference = factor(conference),
-    conference = relevel(conference, ref = "Other"),
-    team_display_name = factor(team_display_name)
-  ) %>%
-  filter(!is.na(turnovers), !is.na(win))
-
-count(wbb_conference, conference)
-
-# Or
 wbb_model <- wbb %>%
   mutate(win = as.integer(team_winner)) %>%
   filter(!is.na(turnovers), !is.na(win))
@@ -101,6 +90,8 @@ wbb |>
 # Fix it
 wbb <- wbb |>
   mutate(turnovers = ifelse(turnovers == 727, 27, turnovers))
+
+
 ```
 
 There are many factors as to why one team will win a basketball game and one team will lose a basketball game. You can look at different stats and see which team will win the game or why a team lost a game. Instead of focusing on many different basketball stats, we are going to focus specifically on turnovers.
@@ -171,9 +162,30 @@ ggplot(data = more_TO_winners, aes(x = loser_TO, y = winner_TO)) +
   geom_jitter(size = 0.5) 
 ```
 
-Since having less turnovers doesn't always mean a team will win the game
+Having less turnovers doesn't always mean a team will win the game.
 
-# Partial Pooling with Hierarchical Models
+### Model Question
+
+What is the relationship between turnovers and winning the game?
+
+```{r}
+wbb_model <- wbb_model |> 
+  select(season, win, turnovers)
+```
+
+#### Complete Pooling (throwing everything into one model)
+
+significant p value = 0.05
+
+R range from -1 to 1. closer to 1 is positive correlation, -1 is negative correlation, closer to 0 is no correlation
+
+```{r}
+
+ggplot(wbb_model, aes(x = turnovers, y = win)) +
+  geom_jitter(height = 0.05, alpha = 0.05, size = 0.5) +
+  geom_smooth(method = "glm", method.args = list(family = "binomial")) +
+  stat_cor(method = "pearson")
+```
 
 ```{r}
 # Complete pooled model
@@ -187,6 +199,18 @@ wbb_complete_pooled_model <- stan_glm(
 ```
 
 ```{r}
+tidy(wbb_complete_pooled_model, conf.int = TRUE, conf.level = 0.80)
+```
+
+In the complete pooled model, turnovers have a clear negative association with winning.
+
+The 80% posterior credible interval for the turnovers coefficient is entirely below zero (-0.096 to -0.093), with an estimate of about 0.94: each additional turnover is associated with roughly a 9% reduction in the odds of winning.
+
+This interval is extremely narrow and it treats all teams the same.
+
+# Partial Pooling with Hierarchical Models
+
+```{r}
 # Partial Pooling
 wbb_model_1 <- stan_glmer(
   win ~ turnovers + (1 | team_display_name),
@@ -194,6 +218,64 @@ wbb_model_1 <- stan_glmer(
   prior_intercept = normal(0, 2.5, autoscale = TRUE),
   prior = normal(0, 2.5, autoscale = TRUE),
   prior_covariance = decov(reg = 1, conc = 1, shape = 1, scale = 1),
-  chains = 4, iter = 5000*2, seed = 84735)
+  chains = 4, iter = 2500*2, cores = 4, seed = 84735)
+
+saveRDS(wbb_model_1, "wbb_model_1.rds")
 
 ```
+
+- **`win ~ turnovers`**: on average, the log-odds of winning changes in a straight line with turnovers, with slope β₁ (change in log-odds per additional turnover). A negative β₁ means more turnovers go with lower odds of winning. Exponentiating it, exp(β₁), gives the odds ratio.
+
+- **`(1 | team_display_name)`**: each team gets its own baseline shift b_j. Some teams are consistently more likely to win than average at a given number of turnovers, and some are consistently less likely. Games played by the same team are therefore treated as related, not independent. The b_j values come from a common normal distribution with standard deviation σ_b, which is what lets the model share information across teams.
+
+- **`family = binomial`**: the outcome `win` is 0 or 1. Each game result is a coin flip whose win probability comes from the model, through the logistic link (log-odds converted back to a probability). Unlike a normal model, there is no separate σ_y, because the game-to-game variation is determined by the probability itself.
+
+**The priors, which are the assumptions you state before seeing the data.**
+
+- `prior_intercept = normal(0, 2.5, autoscale = TRUE)`: before seeing data, you expect the log-odds of winning for a typical team to be about 0, which is a 50% chance, give or take 2.5 on the log-odds scale. `rstanarm` centers the predictors, so this is the log-odds of winning for a team with the average number of turnovers. Centering at 50% makes sense because every game has exactly one winner and one loser.
+
+- `prior = normal(0, 2.5, autoscale = TRUE)`: you have no prior opinion on whether turnovers help or hurt, so the prior is centered at 0 (no relationship). The standard deviation of 2.5 is wide, which lets the data decide. `autoscale = TRUE` lets `rstanarm` adjust the scale to the units of turnovers, and you can see the final values with `prior_summary()`.
+
+- **`prior_covariance = decov(reg = 1, conc = 1, shape = 1, scale = 1)`**: this is the prior on how much teams differ from each other (σ_b). With a single random intercept, there is only one standard deviation, so the extra settings mostly don’t matter. It amounts to a gentle prior favoring moderate between-team variation.
+
+**The sampling settings.**
+
+- **`chains = 4`**: four independent runs of the sampler, so you can check that they agree.
+
+- **`iter = 5000*2`**: each chain runs 10,000 iterations. The first half is warmup and is discarded, leaving 5,000 draws per chain and 20,000 in total.
+
+- **`seed = 84735`**: makes the results reproducible
+
+```{r}
+tidy_summary_1 <- tidy(wbb_model_1, effects = "fixed",
+                       conf.int = TRUE, conf.level = 0.80)
+tidy_summary_1
+
+```
+
+```{r}
+# Posterior summaries of runner-specific intercepts
+wbb_summaries_1 <- wbb_model_1 %>%
+  spread_draws(`(Intercept)`, b[,runner]) %>% 
+  mutate(runner_intercept = `(Intercept)` + b) %>% 
+  select(-`(Intercept)`, -b) %>% 
+  median_qi(.width = 0.80) %>% 
+  select(runner, runner_intercept, .lower, .upper)
+```
+
+```{r}
+B0 <- tidy_summary_1$estimate[1]
+B1 <- tidy_summary_1$estimate[2]
+running %>%
+  select(runner, age, net) %>%      # only the variables in the model
+  drop_na() %>%
+  add_epred_draws(running_model_1, ndraws = 200, re_formula = NA) %>%
+  ggplot(aes(x = age, y = net)) +
+  geom_line(aes(y = .epred, group = .draw), alpha = 0.1) +
+  geom_abline(intercept = B0, slope = B1, color = "blue") +
+  lims(y = c(75, 110))
+```
+
+### Takeaway
+
+Pooling all runners’ data together masks the fact that most *individual* runners slow down with age. Hierarchical models with varying intercepts allow us to quantify this relationship more effectively
