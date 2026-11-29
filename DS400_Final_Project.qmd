@@ -35,17 +35,6 @@ wbb <- load_wbb_team_box(seasons = 2016:2026)
 ## Cleaning Data & Creating Power 4 Conferences
 
 ```{r}
-# Creating Power 4 Conferences
-# wbb <- wbb |>
-#   mutate(conference = case_when(
-#     team_display_name %in% c("South Carolina Gamecocks", "LSU Tigers",
-#                              "Tennessee Lady Volunteers", "Texas Longhorns", "Vanderbuilt Commodores", "Oklahoma Sooners", "Kentucky Wildcats", "Georgia Lady Bulldogs", "Ole Miss Rebels", "Alabama Crimson Tide", "Texas A&M Aggies", "Mississippi State Bulldogs", "Florida Gators", "Missouri Tigers", "Auburn Tigers", "Arkansas Razorbacks") ~ "SEC",
-#     team_display_name %in% c("Iowa Hawkeyes", "Ohio State Buckeyes",
-#                              "Indiana Hoosiers", "UCLA Bruins", "Michigan Wolverines", "Minnesota Golden Gophers", "Maryland Terrapins", "Michigan State Spartans", "Washington Huskies", "Illinois Fighting Illini", "USC Trojans", "Oregon Ducks", "Nebraska Cornhuskers", "Wisconsin Badgers", "Purdue Boilmakers", "Penn State Lady Lions", "Northwestern Wildcats", "Rutgers Scarlet Knights") ~ "Big Ten",
-#     team_display_name %in% c("Duke Blue Devils", "Louisville Cardinals", "North Carolina Tar Heels", "NC State Wolfpack", "Syracuse Orange", "Virginia Tech Hokies", "Notre Dame Fighting Irish", "Virginia Cavaliers", "Clemson Tigers", "California Golden Bears", "Stanford Cardinal", "Miami Hurricanes", "Georgia Tech Yellow Jackets", "Florida State Seminoles", "Wake Forest Demon Deacons", "Saint Mary's Gaels", "Pittsburgh Panthers", "Boston College Eagles") ~ "ACC",
-#     team_display_name %in% c("TCU Horned Frogs", "West Virginia Mountaineers", "Baylor Bears", "Texas Tech Lady Raiders", "Oklahoma State Cowgirls", "Colorado Buffaloes", "Iowa State Cyclones", "Utah Utes", "Arizona State Sun Devils", "BYU Cougars", "Kansas Jayhawks", "Kansas State Wildcats", "Cincinnati Bearcats", "Arizona Wildcats", "UCF Knights", "Houston Cougars") ~ "Big 12",
-#     TRUE ~ "Other"
-#   ))
 
 # Preping the data 
 wbb_model <- wbb %>%
