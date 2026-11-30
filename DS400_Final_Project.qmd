@@ -36,11 +36,6 @@ wbb <- load_wbb_team_box(seasons = 2016:2026)
 
 ```{r}
 
-# Preping the data 
-wbb_model <- wbb %>%
-  mutate(win = as.integer(team_winner)) %>%
-  filter(!is.na(turnovers), !is.na(win))
-
 # Create a games won column
 wbb <- wbb |>
   group_by(season, team_display_name) |>
@@ -63,7 +58,6 @@ wbb <- wbb |>
     .default = as.character(season_type)
   ))
 
-
 # season 2019 had a massive outlier for turnovers over 700, which is not possible
 summary(wbb$turnovers)
 wbb |>
@@ -80,6 +74,29 @@ wbb |>
 wbb <- wbb |>
   mutate(turnovers = ifelse(turnovers == 727, 27, turnovers))
 
+# Preping the data 
+wbb_games <- wbb %>%
+  mutate(win = as.integer(team_winner)) %>%
+  filter(!is.na(turnovers), !is.na(win))
+
+# Centers turnovers and makes slope and intercept less correlated, which helps sampling efficiency
+wbb_games <- wbb_games |>
+  mutate(turnovers_c = turnovers - mean(turnovers, na.rm = TRUE))
+
+# Each game has two rows, one for the winner and loser, so we need to arrange the turnovers next to each other and then filter
+games <- wbb |>
+  filter(!is.na(turnovers), !is.na(team_winner)) |>
+  group_by(game_id, season) |>
+  summarise(
+    n_rows    = n(),
+    winner    = team_display_name[team_winner][1],
+    loser     = team_display_name[!team_winner][1],
+    winner_TO = turnovers[team_winner][1],
+    loser_TO  = turnovers[!team_winner][1],
+    .groups = "drop"
+  ) |>
+  filter(n_rows == 2, !is.na(winner_TO), !is.na(loser_TO)) |>
+  mutate(TO_diff = winner_TO - loser_TO)
 
 ```
 
@@ -113,27 +130,15 @@ wbb |>
   filter(team_winner == FALSE) |> 
   summarize(mean_TO = mean(turnovers, na.rm = TRUE))
 
+# Visual
 ggplot(data = wbb, aes(x = as.factor(season), y = turnovers, fill = team_winner)) +
   geom_boxplot() 
+
 ```
 
 Cleaning Data
 
 ```{r}
-# Each game has two rows, one for the winner and loser, so we need to arrange the turnovers next to each other and then filter
-games <- wbb |>
-  filter(!is.na(turnovers), !is.na(team_winner)) |>
-  group_by(game_id, season) |>
-  summarise(
-    n_rows    = n(),
-    winner    = team_display_name[team_winner][1],
-    loser     = team_display_name[!team_winner][1],
-    winner_TO = turnovers[team_winner][1],
-    loser_TO  = turnovers[!team_winner][1],
-    .groups = "drop"
-  ) |>
-  filter(n_rows == 2, !is.na(winner_TO), !is.na(loser_TO)) |>
-  mutate(TO_diff = winner_TO - loser_TO)
 
 # Games where the winner had MORE turnovers than the loser
 more_TO_winners <- games |> 
@@ -158,8 +163,8 @@ Having less turnovers doesn't always mean a team will win the game.
 What is the relationship between turnovers and winning the game?
 
 ```{r}
-wbb_model <- wbb_model |> 
-  select(season, win, turnovers)
+wbb_games <- wbb_games |>
+  select(season, win, turnovers, turnovers_c, team_display_name)
 ```
 
 #### Complete Pooling (throwing everything into one model)
@@ -169,21 +174,24 @@ significant p value = 0.05
 R range from -1 to 1. closer to 1 is positive correlation, -1 is negative correlation, closer to 0 is no correlation
 
 ```{r}
-
-ggplot(wbb_model, aes(x = turnovers, y = win)) +
+ggplot(wbb_games, aes(x = turnovers, y = win)) +
   geom_jitter(height = 0.05, alpha = 0.05, size = 0.5) +
   geom_smooth(method = "glm", method.args = list(family = "binomial")) +
-  stat_cor(method = "pearson")
+  labs(x = "Turnovers", y = "Probability of winning") +
+  stat_cor(method = "pearson",
+           label.x.npc = "right",
+           label.y.npc = "middle",
+           hjust = 1)
 ```
 
 ```{r}
 # Complete pooled model
 wbb_complete_pooled_model <- stan_glm(
   win ~ turnovers, 
-  data = wbb_conference, family = binomial,
+  data = wbb_games, family = binomial,
   prior_intercept = normal(0, 2.5, autoscale = TRUE),
   prior = normal(0, 2.5, autoscale = TRUE),
-  chains = 4, iter = 5000*2, seed = 84735)
+  chains = 4, iter = 5000*2, cores = 4, seed = 84735)
 
 ```
 
@@ -202,8 +210,8 @@ This interval is extremely narrow and it treats all teams the same.
 ```{r}
 # Partial Pooling
 wbb_model_1 <- stan_glmer(
-  win ~ turnovers + (1 | team_display_name),
-  data = wbb_conference, family = binomial,
+  win ~ turnovers_c + (1 | team_display_name),
+  data = wbb_games, family = binomial,
   prior_intercept = normal(0, 2.5, autoscale = TRUE),
   prior = normal(0, 2.5, autoscale = TRUE),
   prior_covariance = decov(reg = 1, conc = 1, shape = 1, scale = 1),
@@ -213,7 +221,7 @@ saveRDS(wbb_model_1, "wbb_model_1.rds")
 
 ```
 
-- **`win ~ turnovers`**: on average, the log-odds of winning changes in a straight line with turnovers, with slope β₁ (change in log-odds per additional turnover). A negative β₁ means more turnovers go with lower odds of winning. Exponentiating it, exp(β₁), gives the odds ratio.
+- **`win ~ turnovers`**: on average, the log-odds of winning changes in a straight line with turnovers, with slope β₁ (change in log-odds per additional turnover). A negative β₁ means more turnovers go with lower odds of winning.
 
 - **`(1 | team_display_name)`**: each team gets its own baseline shift b_j. Some teams are consistently more likely to win than average at a given number of turnovers, and some are consistently less likely. Games played by the same team are therefore treated as related, not independent. The b_j values come from a common normal distribution with standard deviation σ_b, which is what lets the model share information across teams.
 
@@ -231,9 +239,11 @@ saveRDS(wbb_model_1, "wbb_model_1.rds")
 
 - **`chains = 4`**: four independent runs of the sampler, so you can check that they agree.
 
-- **`iter = 5000*2`**: each chain runs 10,000 iterations. The first half is warmup and is discarded, leaving 5,000 draws per chain and 20,000 in total.
+- **`iter = 2500*2`**: each chain runs 5,000 iterations. The first half is warmup and is discarded, leaving 2,500 draws per chain and 10,000 in total.
 
 - **`seed = 84735`**: makes the results reproducible
+
+- **`saveRDS()`** stores the fitted model so you never have to refit it. Load it later with `wbb_model_1 <- readRDS("wbb_model_1.rds")`.
 
 ```{r}
 tidy_summary_1 <- tidy(wbb_model_1, effects = "fixed",
@@ -267,4 +277,4 @@ running %>%
 
 ### Takeaway
 
-Pooling all runners’ data together masks the fact that most *individual* runners slow down with age. Hierarchical models with varying intercepts allow us to quantify this relationship more effectively
+In the partial pooling model, which allows each team its own baseline win rate, turnovers remain negatively associated with winning. The 80% credible interval for the turnovers coefficient (-0.081 to -0.077) lies entirely below zero, corresponding to an odds ratio of about 0.92 per additional turnover. This is smaller than the pooled estimate (-0.094), suggesting that part of the pooled relationship reflected differences between teams.
