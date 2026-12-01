@@ -5,9 +5,9 @@ format: html
 editor: visual
 ---
 
-# Welcome
+# Final Project
 
-My final project is about women's Division 1 basketball and the relationship between turnovers winning a game.
+My final project is about Women's Division 1 Basketball and the relationship between turnovers winning a game.
 
 ## Library
 
@@ -26,13 +26,13 @@ options(mc.cores = parallel::detectCores())
 
 ## Data
 
-This data is from the SportsDataverse, wehoop R package. Contains data of women's Division 1 college basketball games.
+This data is from the SportsDataverse, wehoop R package. Contains data of women's Division 1 college basketball games collected from ESPN. In the data set, each row is one team’s box score in one game, so every game appears twice, once from each team’s side. I decided to collect data from the 2016 to 2026 seasons
 
 ```{r}
 wbb <- load_wbb_team_box(seasons = 2016:2026)
 ```
 
-## Cleaning Data & Creating Power 4 Conferences
+### Cleaning Data 
 
 ```{r}
 
@@ -75,15 +75,15 @@ wbb <- wbb |>
   mutate(turnovers = ifelse(turnovers == 727, 27, turnovers))
 
 # Preping the data 
-wbb_games <- wbb %>%
-  mutate(win = as.integer(team_winner)) %>%
+wbb_games <- wbb |> 
+  mutate(win = as.integer(team_winner)) |> 
   filter(!is.na(turnovers), !is.na(win))
 
 # Centers turnovers and makes slope and intercept less correlated, which helps sampling efficiency
 wbb_games <- wbb_games |>
   mutate(turnovers_c = turnovers - mean(turnovers, na.rm = TRUE))
 
-# Each game has two rows, one for the winner and loser, so we need to arrange the turnovers next to each other and then filter
+# Each game has two rows, one for the winner and loser, so we need to arrange the turnovers next to each other and then filter to find the difference
 games <- wbb |>
   filter(!is.na(turnovers), !is.na(team_winner)) |>
   group_by(game_id, season) |>
@@ -100,13 +100,15 @@ games <- wbb |>
 
 ```
 
-There are many factors as to why one team will win a basketball game and one team will lose a basketball game. You can look at different stats and see which team will win the game or why a team lost a game. Instead of focusing on many different basketball stats, we are going to focus specifically on turnovers.
+## Turnovers Explained
 
-Turnovers are when one team loses the ball to the other team via a bad pass, offensive foul, a steal, etc. Coaches and analysts have always treated turnovers as devastating.
+There are many factors as to why one team will win and one team will lose a basketball game. You can look at different stats and see which team will win the game or why a team lost a game. Instead of focusing on many different basketball stats, we are going to focus specifically on turnovers.
 
-Why Turnovers are critical. Turnovers result in empty possessions, doesn't generate any points or a shot attempt. Turnovers allow for zero chance at second-chance points, higher transition points allowed, and no foul opportunities.
+Turnovers are when one team loses the ball to the other team by a bad pass, offensive foul, a steal, etc. Coaches and analysts have always treated turnovers as devastating.
 
-So, in womens college basketball game, what is the relationship between turnovers and winning the game?
+Why turnovers are critical. Turnovers result in empty possessions, possessions that don't generate any points or a shot attempt. Turnovers allow for zero chance at second-chance points, higher transition points, and no foul opportunities.
+
+## Background Information
 
 1.  Turnovers of winning team compared to losing team
 
@@ -136,10 +138,9 @@ ggplot(data = wbb, aes(x = as.factor(season), y = turnovers, fill = team_winner)
 
 ```
 
-Cleaning Data
+### Cleaning Data
 
 ```{r}
-
 # Games where the winner had MORE turnovers than the loser
 more_TO_winners <- games |> 
   filter(winner_TO > loser_TO)
@@ -149,7 +150,7 @@ more_TO_winners |>
   head(10)
 ```
 
-Games where winning team had more turnovers than the losing team
+3.  Games where the winning team had more turnovers than the losing team
 
 ```{r}
 ggplot(data = more_TO_winners, aes(x = loser_TO, y = winner_TO)) +
@@ -158,9 +159,9 @@ ggplot(data = more_TO_winners, aes(x = loser_TO, y = winner_TO)) +
 
 Having less turnovers doesn't always mean a team will win the game.
 
-### Model Question
+## Model Question
 
-What is the relationship between turnovers and winning the game?
+So in NCAA Division 1 women’s basketball games from the 2016 to 2026 seasons, how are a team’s turnovers associated with its odds of winning, and does this hold after accounting for team differences?
 
 ```{r}
 wbb_games <- wbb_games |>
@@ -201,9 +202,15 @@ tidy(wbb_complete_pooled_model, conf.int = TRUE, conf.level = 0.80)
 
 In the complete pooled model, turnovers have a clear negative association with winning.
 
-The 80% posterior credible interval for the turnovers coefficient is entirely below zero (-0.096 to -0.093), with an estimate of about 0.94: each additional turnover is associated with roughly a 9% reduction in the odds of winning.
+The 80% posterior credible interval for the turnovers coefficient is entirely below zero (-0.096 to -0.093), with an estimate of about -0.094.
+
+exp(-0.094)= 0.91 -\> each additional turnover multiplies a team’s odds of winning by about 0.91, roughly a 9% drop in the odds.
 
 This interval is extremely narrow and it treats all teams the same.
+
+This model compares games across all teams mixed together. It asks whether teams that commit more turnovers tend to win less. This puts together a team’s turnovers and who the team is. Strong programs might turn the ball over less and also win more for other reasons, such as better players and coaching. The pooled estimate, -0.094, therefore partly reflects team quality, not just turnovers.
+
+So to account for team differences, we need partial pooling.
 
 # Partial Pooling with Hierarchical Models
 
@@ -253,28 +260,73 @@ tidy_summary_1
 ```
 
 ```{r}
-# Posterior summaries of runner-specific intercepts
+# Posterior summaries of team-specific intercepts
 wbb_summaries_1 <- wbb_model_1 %>%
-  spread_draws(`(Intercept)`, b[,runner]) %>% 
-  mutate(runner_intercept = `(Intercept)` + b) %>% 
+  spread_draws(`(Intercept)`, b[,team]) %>% 
+  mutate(team_intercept = `(Intercept)` + b) %>% 
   select(-`(Intercept)`, -b) %>% 
   median_qi(.width = 0.80) %>% 
-  select(runner, runner_intercept, .lower, .upper)
+  select(team, team_intercept, .lower, .upper)
 ```
 
 ```{r}
-B0 <- tidy_summary_1$estimate[1]
-B1 <- tidy_summary_1$estimate[2]
-running %>%
-  select(runner, age, net) %>%      # only the variables in the model
-  drop_na() %>%
-  add_epred_draws(running_model_1, ndraws = 200, re_formula = NA) %>%
-  ggplot(aes(x = age, y = net)) +
-  geom_line(aes(y = .epred, group = .draw), alpha = 0.1) +
-  geom_abline(intercept = B0, slope = B1, color = "blue") +
-  lims(y = c(75, 110))
+B0 <- tidy_summary_1$estimate[1]   # intercept (log-odds at average turnovers)
+B1 <- tidy_summary_1$estimate[2]   # turnovers_c slope (log-odds per turnover)
+
+mean_TO <- mean(wbb_games$turnovers, na.rm = TRUE)   # same mean used to center
+
+# A grid of turnover values instead of every row of data
+wbb_TO_grid <- tibble(turnovers = 0:40) |> 
+  mutate(turnovers_c = turnovers - mean_TO)
+
+wbb_TO_grid |> 
+  add_epred_draws(wbb_model_1, ndraws = 200, re_formula = NA) |> 
+  ggplot(aes(x = turnovers, y = .epred)) +
+  geom_line(aes(group = .draw), alpha = 0.1) +
+  stat_function(fun = function(x) plogis(B0 + B1 * (x - mean_TO)),
+                color = "blue", linewidth = 1) +
+  labs(x = "Turnovers", y = "Probability of winning") +
+  lims(y = c(0, 1))
 ```
 
-### Takeaway
+In the partial pooling model, each team is compared to themselves, so each team has its own baseline win rate. We can see that turnovers remain negatively associated with winning. The 80% credible interval for the turnovers coefficient (-0.081 to -0.077) is entirely below zero.
 
-In the partial pooling model, which allows each team its own baseline win rate, turnovers remain negatively associated with winning. The 80% credible interval for the turnovers coefficient (-0.081 to -0.077) lies entirely below zero, corresponding to an odds ratio of about 0.92 per additional turnover. This is smaller than the pooled estimate (-0.094), suggesting that part of the pooled relationship reflected differences between teams.
+The partial pooling estimate , -0.079, is smaller than the complete pooled estimate, -0.094, suggesting that part of the partial pooled relationship reflected differences between teams.
+
+## Takeaway
+
+So in NCAA Division 1 women’s basketball games from the 2016 to 2026 seasons, a team’s turnovers is negatively associated with its odds of winning, and this does this hold after accounting for team differences.
+
+In the complete pooling model, the turnovers coefficient was about -0.094, take exp(-0.094)= 0.91 -\> each additional turnover multiplies a team’s odds of winning by about 0.91, roughly a 9% drop in the odds.
+
+In the partial pooling model, the coefficient was about -0.079, with an 80% credible interval from -0.081 to -0.077. This interval lies entirely below zero, so there is strong evidence that turnovers are negatively associated with winning.
+
+exp(-0.079)=0.92 -\> each additional turnover multiplies a team’s odds of winning by about 0.92, a drop of roughly 8%. Over five additional turnovers, the odds fall by about a third.
+
+(0.0942 - 0.0790) / 0.0942 = 0.16 -\> The partial pooling estimate is about 16% smaller than the complete pooled estimate. This suggests part of the pooled relationship reflected differences between teams: better teams tend to both avoid turnovers and win more.
+
+The coefficient shrank from -0.094 to -0.079, but stayed clearly negative, with an interval entirely below zero. This means turnovers matter even after accounting for team differences, it isn’t only that good teams turn the ball over less. Even when comparing a team to itself, games with more turnovers are less likely to be wins.
+
+## Limitations
+
+Each game appears twice, once from each team’s perspective, so observations from the same game are not independent. The model treats them as separate rows, which likely makes the credible intervals narrower than they should be.
+
+Turnovers may reflect other factors, like pace of play, defensive pressure, or a team's overall quality, and the model doesn’t control for shooting, rebounding, or opponent strength.
+
+Teams may differ in how costly turnovers are, I assumed turnovers have the same effect for every team.
+
+## Next Steps
+
+Creating varying slopes by teams since right now the model assumes turnovers hurt every team by the same amount, and only the baseline win rate differs by team. A varying-slopes model lets the cost of a turnover differ by team. Turnovers are more costly for some teams than others. A team that plays fast, aggressive, and forces the other team to make a lot of turnovers might be hurt less by its own turnovers.
+
+## Sources
+
+Johnson, A. A., Ott, M. Q., & Dogucu, M. (2022). *Bayes Rules! An Introduction to Applied Bayesian Modeling*. Chapman and Hall/CRC. https://www.bayesrulesbook.com
+
+SportsDataverse. `wehoop`: R package for women’s basketball data. https://wehoop.sportsdataverse.org/
+
+Tománek, Ľ., Suja, Š., Di Michele, R., Li, F., & Vencúrik, T. (2026). Four factors as key performance indicators of game outcomes in the Women's U19 World Cup and Women's EuroBasket 2025. *BMC sports science, medicine & rehabilitation*, *18*(1), 277. https://doi.org/10.1186/s13102-026-01720-x
+
+Uysal, A. A., Carroll, K., Huebner, A., Krush, A., & Stone, M. H.(2026). Quantifying the Impact of basketball performance metrics on winning in professional and collegiate basketball. Scientific Journal of Sport and Performance, 5(2), 298-307.https://doi.org/10.55860/DHNF1439
+
+Watson, C. (2026). University of Oklahoma Graduate College. https://shareok.org/server/api/core/bitstreams/ddfe5987-ebe0-43ff-9209-ef92b0756c6d/content
