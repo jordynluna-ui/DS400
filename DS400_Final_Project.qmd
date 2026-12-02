@@ -32,7 +32,7 @@ This data is from the SportsDataverse, wehoop R package. Contains data of women'
 wbb <- load_wbb_team_box(seasons = 2016:2026)
 ```
 
-### Cleaning Data 
+### Cleaning Data
 
 ```{r}
 
@@ -188,11 +188,11 @@ ggplot(wbb_games, aes(x = turnovers, y = win)) +
 ```{r}
 # Complete pooled model
 wbb_complete_pooled_model <- stan_glm(
-  win ~ turnovers, 
+  win ~ turnovers_c,
   data = wbb_games, family = binomial,
   prior_intercept = normal(0, 2.5, autoscale = TRUE),
   prior = normal(0, 2.5, autoscale = TRUE),
-  chains = 4, iter = 5000*2, cores = 4, seed = 84735)
+  chains = 4, iter = 2500*2, cores = 4, seed = 84735)
 
 ```
 
@@ -204,9 +204,9 @@ In the complete pooled model, turnovers have a clear negative association with w
 
 The 80% posterior credible interval for the turnovers coefficient is entirely below zero (-0.096 to -0.093), with an estimate of about -0.094.
 
-exp(-0.094)= 0.91 -\> each additional turnover multiplies a team’s odds of winning by about 0.91, roughly a 9% drop in the odds.
+odds ratio: exp(-0.094)= 0.91 -\> each additional turnover multiplies a team’s odds of winning by about 0.91, roughly a 9% drop in the odds.
 
-This interval is extremely narrow and it treats all teams the same.
+The intercept is -0.006, which is about zero, so it’s essentially a 50/50 game.
 
 This model compares games across all teams mixed together. It asks whether teams that commit more turnovers tend to win less. This puts together a team’s turnovers and who the team is. Strong programs might turn the ball over less and also win more for other reasons, such as better players and coaching. The pooled estimate, -0.094, therefore partly reflects team quality, not just turnovers.
 
@@ -289,7 +289,9 @@ wbb_TO_grid |>
   lims(y = c(0, 1))
 ```
 
-In the partial pooling model, each team is compared to themselves, so each team has its own baseline win rate. We can see that turnovers remain negatively associated with winning. The 80% credible interval for the turnovers coefficient (-0.081 to -0.077) is entirely below zero.
+In the partial pooling model, each team is compared to themselves, so each team has its own baseline win rate. We can see that turnovers remain negatively associated with winning. The 80% credible interval for the turnovers coefficient, -0.081 to -0.077, which is is entirely below zero, gives about 30.7% to 34.0%.
+
+The intercept is -0.736, which is about 32.4%. So the log-odds of winning for a typical team at an average number of turnovers, about a 32% chance.
 
 The partial pooling estimate , -0.079, is smaller than the complete pooled estimate, -0.094, suggesting that part of the partial pooled relationship reflected differences between teams.
 
@@ -310,6 +312,8 @@ The coefficient shrank from -0.094 to -0.079, but stayed clearly negative, with 
 ## Limitations
 
 Each game appears twice, once from each team’s perspective, so observations from the same game are not independent. The model treats them as separate rows, which likely makes the credible intervals narrower than they should be.
+
+Each game has one winner and one loser, so across all rows the win rate is exactly 50%. The typical team isn’t the same as the average game, though. Strong teams play a lot of games and win most of them, which pulls the game-level average up to 50%. If many teams in the data play few games and win rarely, the middle team sits below 50%.
 
 Turnovers may reflect other factors, like pace of play, defensive pressure, or a team's overall quality, and the model doesn’t control for shooting, rebounding, or opponent strength.
 
