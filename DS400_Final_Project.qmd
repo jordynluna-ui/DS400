@@ -1,8 +1,9 @@
 ---
 title: "DS400_Final_Project"
 author: "Jordyn Luna"
-format: html
-editor: visual
+format:
+  html:
+    embed-resources: true
 ---
 
 # Final Project
